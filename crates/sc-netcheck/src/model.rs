@@ -288,6 +288,19 @@ pub struct DpiTool {
     pub args: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub enum ServiceState {
+    Stopped,
+    StartPending,
+    StopPending,
+    Running,
+    ContinuePending,
+    PausePending,
+    Paused,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -296,6 +309,8 @@ pub struct ServiceInfo {
     pub image: Option<String>,
     pub strategy: Option<String>,
     pub start: Option<u32>,
+    #[serde(default)]
+    pub state: Option<ServiceState>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -395,6 +410,33 @@ impl Trigger {
             Self::Manual => "manual",
             Self::Auto => "auto",
         }
+    }
+}
+
+impl ServiceState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Stopped => "stopped",
+            Self::StartPending => "start-pending",
+            Self::StopPending => "stop-pending",
+            Self::Running => "running",
+            Self::ContinuePending => "continue-pending",
+            Self::PausePending => "pause-pending",
+            Self::Paused => "paused",
+        }
+    }
+
+    pub fn is_running(self) -> bool {
+        matches!(
+            self,
+            Self::Running | Self::StartPending | Self::ContinuePending
+        )
+    }
+}
+
+impl ServiceInfo {
+    pub fn is_running(&self) -> bool {
+        self.state.is_some_and(ServiceState::is_running)
     }
 }
 

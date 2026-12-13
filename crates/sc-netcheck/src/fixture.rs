@@ -130,6 +130,7 @@ pub fn troubled() -> NetReport {
             )),
             strategy: Some("general (ALT13)".to_string()),
             start: Some(2),
+            ..ServiceInfo::default()
         }],
         tcp_timestamps: Some("disabled".to_string()),
         dns_servers: vec![ip("192.168.1.1")],

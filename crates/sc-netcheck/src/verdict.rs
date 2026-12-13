@@ -3,8 +3,8 @@ use sc_net::fail::{FailKind, Phase};
 use sc_net::health::link::Shape;
 
 use crate::model::{
-    DnsAnswer, DnsState, EnvInfo, Hint, Internet, PhaseProbe, RelayRoute, Remote, TargetCheck,
-    TargetId, Tone, Verdict, VolumeProbe,
+    DnsAnswer, DnsState, EnvInfo, Hint, Internet, PhaseProbe, RelayRoute, Remote, ServiceInfo,
+    TargetCheck, TargetId, Tone, Verdict, VolumeProbe,
 };
 use crate::probe::uses_ts_fooling;
 use crate::route::{API, SERVICES};
@@ -192,8 +192,12 @@ fn certificate_swapped(target: &TargetCheck) -> bool {
     probed || app
 }
 
+fn active_dpi(env: &EnvInfo) -> bool {
+    !env.dpi.is_empty() || env.services.iter().any(ServiceInfo::is_running)
+}
+
 pub fn hint(verdict: Verdict, env: Option<&EnvInfo>, targets: &[TargetCheck]) -> Hint {
-    if verdict == Verdict::Cut && env.is_some_and(|env| !env.dpi.is_empty()) {
+    if verdict == Verdict::Cut && env.is_some_and(active_dpi) {
         return Hint::ZapretCut;
     }
     let blocked = match verdict {
@@ -204,7 +208,7 @@ pub fn hint(verdict: Verdict, env: Option<&EnvInfo>, targets: &[TargetCheck]) ->
     if !blocked {
         return Hint::None;
     }
-    let Some(env) = env.filter(|env| !env.dpi.is_empty()) else {
+    let Some(env) = env.filter(|env| active_dpi(env)) else {
         return Hint::None;
     };
     if ts_strategy(env) && timestamps_off(env, targets) {

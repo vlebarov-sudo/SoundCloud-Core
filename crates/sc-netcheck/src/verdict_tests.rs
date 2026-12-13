@@ -6,8 +6,8 @@ use sc_net::fail::{Fail, FailKind, Phase};
 use super::{cells, dns_state, hint, nothing_carries, relays_lag, verdict, with_volume};
 use crate::model::{
     AppProbe, DnsAnswer, DnsState, DpiTool, EnvInfo, Hint, Internet, PhaseProbe, RelayRoute,
-    Remote, ServiceInfo, ServiceRoute, TargetCheck, TargetId, Tone, UpstreamState, Verdict,
-    VolumeProbe, ZapretConfig,
+    Remote, ServiceInfo, ServiceRoute, ServiceState, TargetCheck, TargetId, Tone, UpstreamState,
+    Verdict, VolumeProbe, ZapretConfig,
 };
 use crate::route::SERVICES;
 
@@ -619,6 +619,7 @@ fn a_probe_without_timestamps_counts_as_timestamps_off() {
             ),
             strategy: Some("general (ALT13)".to_string()),
             start: Some(2),
+            ..ServiceInfo::default()
         }],
         ..zapret_env(None, None)
     };
@@ -807,4 +808,46 @@ fn a_volume_cut_turns_a_working_check_into_a_cut() {
     ] {
         assert_eq!(with_volume(louder, Some(&cut)), louder);
     }
+}
+
+#[test]
+fn a_running_windivert_service_hints_zapret_even_when_start_is_disabled() {
+    let targets = all_broken(FailKind::Timeout, Phase::Tls);
+    let running = EnvInfo {
+        services: vec![ServiceInfo {
+            name: "WinDivert".to_string(),
+            start: Some(4),
+            state: Some(ServiceState::Running),
+            ..ServiceInfo::default()
+        }],
+        ..EnvInfo::default()
+    };
+    assert_eq!(
+        hint(Verdict::Timeout, Some(&running), &targets),
+        Hint::Zapret
+    );
+    assert_eq!(hint(Verdict::Cut, Some(&running), &[]), Hint::ZapretCut);
+
+    let stopped = EnvInfo {
+        services: vec![ServiceInfo {
+            name: "WinDivert".to_string(),
+            start: Some(4),
+            state: Some(ServiceState::Stopped),
+            ..ServiceInfo::default()
+        }],
+        ..EnvInfo::default()
+    };
+    assert_eq!(hint(Verdict::Timeout, Some(&stopped), &targets), Hint::None);
+    assert_eq!(hint(Verdict::Cut, Some(&stopped), &[]), Hint::None);
+
+    let unknown = EnvInfo {
+        services: vec![ServiceInfo {
+            name: "WinDivert".to_string(),
+            start: Some(4),
+            state: None,
+            ..ServiceInfo::default()
+        }],
+        ..EnvInfo::default()
+    };
+    assert_eq!(hint(Verdict::Timeout, Some(&unknown), &targets), Hint::None);
 }

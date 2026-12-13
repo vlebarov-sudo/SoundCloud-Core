@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::manual::{Os, fix_command};
-use crate::model::{EnvInfo, Hint, Verdict};
+use crate::model::{EnvInfo, Hint, ServiceState, Verdict};
 
 pub const EXCLUDED_DOMAINS: [&str; 2] = ["scnative.dev", "getsoundcloud.app"];
 
@@ -88,9 +88,21 @@ fn tool_names(env: Option<&EnvInfo>) -> Vec<&str> {
     if !env.dpi.is_empty() {
         return env.dpi.iter().map(|tool| tool.name.as_str()).collect();
     }
+    let running: Vec<&str> = env
+        .services
+        .iter()
+        .filter(|service| service.is_running())
+        .map(|service| service.name.as_str())
+        .filter(|name| !name.to_ascii_lowercase().starts_with(DRIVER_PREFIX))
+        .collect();
+    if !running.is_empty() {
+        return running;
+    }
     env.services
         .iter()
-        .filter(|service| service.start != Some(SERVICE_DISABLED))
+        .filter(|service| {
+            service.state != Some(ServiceState::Stopped) && service.start != Some(SERVICE_DISABLED)
+        })
         .map(|service| service.name.as_str())
         .filter(|name| !name.to_ascii_lowercase().starts_with(DRIVER_PREFIX))
         .collect()
@@ -346,7 +358,7 @@ mod tests {
         hint_text, shown_name, verdict_text,
     };
     use crate::manual::Os;
-    use crate::model::{DpiTool, EnvInfo, Hint, ServiceInfo, Verdict, ZapretConfig};
+    use crate::model::{DpiTool, EnvInfo, Hint, ServiceInfo, ServiceState, Verdict, ZapretConfig};
 
     fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
@@ -436,6 +448,30 @@ mod tests {
         assert_eq!(advice.kind, DpiKind::Goodbyedpi);
         assert!(advice.lists.is_empty());
         assert_eq!(shown_name(&advice), "GoodbyeDPI");
+    }
+
+    #[test]
+    fn running_service_beats_stopped_service_even_when_start_is_disabled() {
+        let env = EnvInfo {
+            services: vec![
+                ServiceInfo {
+                    name: "GoodbyeDPI".to_string(),
+                    start: Some(2),
+                    state: Some(ServiceState::Stopped),
+                    ..ServiceInfo::default()
+                },
+                ServiceInfo {
+                    name: "zapret".to_string(),
+                    start: Some(4),
+                    state: Some(ServiceState::Running),
+                    ..ServiceInfo::default()
+                },
+            ],
+            ..EnvInfo::default()
+        };
+        let advice = dpi_advice(Some(&env), &[], Os::Windows);
+        assert_eq!(advice.kind, DpiKind::Flowseal);
+        assert_eq!(shown_name(&advice), "zapret");
     }
 
     #[test]

@@ -248,6 +248,9 @@ fn env_line(env: &EnvInfo, lang: Lang) -> String {
         if let Some(start) = service.start {
             part.push_str(&format!(" start={start}"));
         }
+        if let Some(state) = service.state {
+            part.push_str(&format!(" state={}", state.as_str()));
+        }
         parts.push(part);
     }
     if let Some(config) = &env.zapret_config {
@@ -522,7 +525,8 @@ mod tests {
     use super::{log_lines, text, text_in};
     use crate::fixture::{sample, troubled};
     use crate::model::{
-        AppProbe, DohProbe, RelayRoute, ServiceRoute, Upstream, UpstreamState, Verdict, VolumeProbe,
+        AppProbe, DohProbe, EnvInfo, RelayRoute, ServiceInfo, ServiceRoute, ServiceState, Upstream,
+        UpstreamState, Verdict, VolumeProbe,
     };
 
     #[test]
@@ -705,5 +709,36 @@ mod tests {
             );
             assert!(rendered.len() <= 8 * 1024);
         }
+    }
+
+    #[test]
+    fn service_line_renders_live_state_next_to_start_type() {
+        let mut report = sample(1_700_000_000_000);
+        report.env = Some(EnvInfo {
+            services: vec![
+                ServiceInfo {
+                    name: "WinDivert".to_string(),
+                    start: Some(4),
+                    state: Some(ServiceState::Running),
+                    ..ServiceInfo::default()
+                },
+                ServiceInfo {
+                    name: "zapret".to_string(),
+                    start: Some(2),
+                    state: Some(ServiceState::Stopped),
+                    ..ServiceInfo::default()
+                },
+            ],
+            ..EnvInfo::default()
+        });
+        let rendered = text(&report);
+        assert!(
+            rendered.contains("service WinDivert start=4 state=running"),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("service zapret start=2 state=stopped"),
+            "{rendered}"
+        );
     }
 }
