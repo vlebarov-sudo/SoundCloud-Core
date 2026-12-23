@@ -1,6 +1,6 @@
 use sc_chat::{
-    ChatResult, ConvId, ConversationKind, Invite, InviteOptions, Member, MemberRole, MemberState,
-    UserId,
+    ChatError, ChatResult, ConvId, ConversationKind, Invite, InviteOptions, Member, MemberRole,
+    MemberState, UserId, is_star_chat,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -76,6 +76,9 @@ impl Chat {
     }
 
     pub(crate) async fn member_add(&self, conv: ConvId, users: Vec<UserId>) -> ChatResult<()> {
+        if is_star_chat(conv) {
+            return Err(ChatError::Invalid);
+        }
         let version = self.member_version(conv);
         let members = self.0.runtime.add_members(conv, users).await?;
         if let Some(version) = version
@@ -90,6 +93,10 @@ impl Chat {
     }
 
     pub(crate) async fn member_remove(&self, conv: ConvId, user: UserId) -> ChatResult<()> {
+        let me = self.0.status.borrow().chat.user_id.clone();
+        if is_star_chat(conv) && me.as_deref() == Some(user.as_str()) {
+            return Err(ChatError::Invalid);
+        }
         let opened = self.member_version(conv).map(|v| v.0);
         self.0.runtime.remove_member(conv, user.clone()).await?;
         {
@@ -142,6 +149,9 @@ impl Chat {
         conv: ConvId,
         options: InviteOptions,
     ) -> ChatResult<Invite> {
+        if is_star_chat(conv) {
+            return Err(ChatError::Invalid);
+        }
         let opened = self.member_version(conv).map(|v| v.0);
         let invite = self.0.runtime.invite_create(conv, options).await?;
         {
@@ -184,6 +194,7 @@ impl Chat {
             let Some(thread) = state.threads.get(&conv) else {
                 return;
             };
+            let star = is_star_chat(conv);
             let manage = thread.summary.as_ref().is_some_and(|summary| {
                 summary.kind == ConversationKind::Group
                     && matches!(summary.role, MemberRole::Owner | MemberRole::Admin)
@@ -199,9 +210,13 @@ impl Chat {
                         state: member.state,
                     })
                     .collect(),
-                can_invite: manage,
+                can_invite: manage && !star,
                 can_manage: manage,
-                invites: thread.invites.clone(),
+                invites: if star {
+                    Vec::new()
+                } else {
+                    thread.invites.clone()
+                },
             }
         };
         let family = &self.0.slices.members;
